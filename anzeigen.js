@@ -26,10 +26,19 @@
       .replace(/<script type="module" src="[^"]*bedienung\.js"><\/script>/,()=>'<script type="module">'+bundle.js+'<\/script>');
     window.__pusteblumeFotos=images;
     sessionStorage.setItem(storeId,key);
-    if(params.has('ansicht'))history.replaceState(null,'',location.pathname+location.search+(params.has('ziel')?'#'+encodeURIComponent(params.get('ziel')):''));
-    const target=location.hash;
+    const target=params.has('ansicht')?(params.get('ziel')||''):decodeURIComponent(location.hash.slice(1));
     document.open();document.write(head);document.close();
-    if(target)window.addEventListener('load',()=>document.getElementById(decodeURIComponent(target.slice(1)))?.scrollIntoView(),{once:true});
+    function showShareLink(section) {
+      const fragment=new URLSearchParams({ansicht:key});
+      if(section)fragment.set('ziel',section);
+      history.replaceState(null,'',location.pathname+location.search+'#'+fragment.toString());
+    }
+    showShareLink(target);
+    if(target)window.addEventListener('load',()=>document.getElementById(target)?.scrollIntoView(),{once:true});
+    window.addEventListener('hashchange',()=>{
+      const fragment=location.hash.slice(1);
+      if(!fragment.startsWith('ansicht='))showShareLink(decodeURIComponent(fragment));
+    });
   }
   render().catch(()=>{hint.textContent='Die Vorschau lässt sich mit diesem Link gerade nicht öffnen. Bitte rufen Sie den vollständigen Freigabelink erneut auf.';box.setAttribute('aria-busy','false');});
 })();
