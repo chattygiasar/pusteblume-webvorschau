@@ -15,13 +15,14 @@
     const data=new Uint8Array(await file.arrayBuffer());
     const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},cryptoKey,data.slice(12));
     const bundle=JSON.parse(await new Response(new Blob([plaintext]).stream().pipeThrough(new DecompressionStream('gzip'))).text()),images={};
+    const currentPage=bundle.pages[route];
+    if(!currentPage)throw Error('Diese Seite fehlt in der Vorschau.');
     for(const [name,value] of Object.entries(bundle.images)){
+      if(!currentPage.includes(name))continue;
       const type=name.endsWith('.png')?'image/png':name.endsWith('.jpg')?'image/jpeg':'image/webp';
       images[name]=URL.createObjectURL(new Blob([base64Bytes(value)],{type}));
     }
-    const original=bundle.pages[route];
-    if(!original)throw Error('Diese Seite fehlt in der Vorschau.');
-    const head=original.replace(/(?:\.{1,2}\/)media\/([\w.-]+)/g,(all,name)=>images[name]||all)
+    const head=currentPage.replace(/(?:\.{1,2}\/)media\/([\w.-]+)/g,(all,name)=>images[name]||all)
       .replace(/<link rel="stylesheet" href="[^"]*design\.css">/,()=>'<style>'+bundle.css+'</style>')
       .replace(/<script type="module" src="[^"]*bedienung\.js"><\/script>/,()=>'<script type="module">'+bundle.js+'<\/script>');
     window.__pusteblumeFotos=images;
