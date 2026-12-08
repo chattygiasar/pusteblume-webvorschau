@@ -7,12 +7,25 @@
   if(!key){hint.textContent='Öffnen Sie die Vorschau über den vollständigen Link, den Sie erhalten haben.';return;}
   try {
     const normal=key.replace(/-/g,'+').replace(/_/g,'/');
-    const cryptoKey=await crypto.subtle.importKey('raw',bytes(normal+'='.repeat((4-normal.length%4)%4)),'AES-GCM',false,['decrypt']);
+    const cryptoKey=crypto.subtle.importKey('raw',bytes(normal+'='.repeat((4-normal.length%4)%4)),'AES-GCM',false,['decrypt']);
     async function readEncrypted(name) {
-      const response=await fetch(root+name+'?v='+encodeURIComponent(build),{cache:'no-cache'});
+      const [response,decryptionKey]=await Promise.all([fetch(root+name+'?v='+encodeURIComponent(build)),cryptoKey]);
       if(!response.ok)throw Error('Datei fehlt');
       const b=new Uint8Array(await response.arrayBuffer());
-      return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},cryptoKey,b.slice(12));
+      return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},decryptionKey,b.slice(12));
+    }
+    let filmUrl;
+    const filmFile=html.dataset.film;
+    if(route==='pension' && /^pensionsfilm-[0-9a-f]{16}\.bin$/.test(filmFile)) {
+      let film;
+      window.__pusteblumeFilm=()=>film ||= readEncrypted(filmFile)
+        .then(data=>filmUrl=URL.createObjectURL(new Blob([data],{type:'video/mp4'})))
+        .catch(()=>{film=null;return null;});
+      let reduced;
+      try{reduced=localStorage.getItem('pusteblume-bewegung')==='reduziert';}catch{}
+      if(!reduced&&!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        window.__pusteblumeFilm();
+      }
     }
     const zipped=await readEncrypted('ansicht.bin');
     const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -25,11 +38,8 @@
       images[name]=URL.createObjectURL(new Blob([bytes(value)],{type:mime}));
     }
     window.__pusteblumeFotos=images;
-    if(route==='pension' && /^pensionsfilm-[0-9a-f]{16}\.bin$/.test(bundle.filmFile)) {
-      let film;
-      window.__pusteblumeFilm=()=>film ||= readEncrypted(bundle.filmFile).then(data=>URL.createObjectURL(new Blob([data],{type:'video/mp4'})));
-    }
     const source=page.replace(/(?:\.{1,2}\/)media\/([\w.-]+)/g,(all,name)=>images[name]||all)
+      .replace(/(<video\b[^>]*\bid="stay-film") data-stay-src="[^"]+"/,(_,tag)=>filmUrl?tag+' data-stay-src="'+filmUrl+'"':tag)
       .replace(/<link rel="stylesheet" href="[^"]*design\.css">/,()=>'<style>'+bundle.css+'</style>')
       .replace(/<script type="module" src="[^"]*bedienung\.js"><\/script>/,()=>'<script type="module">'+bundle.js+'<\/script>');
     try{sessionStorage.setItem(storeId,key);}catch{}
