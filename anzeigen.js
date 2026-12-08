@@ -1,45 +1,49 @@
-(function openPreview() {
-  const hint = document.getElementById('hinweis'), box=document.querySelector('main'),root=document.documentElement.dataset.base;
-  const route=document.documentElement.dataset.route,storeId='pusteblume-designvorschau-1';
-  const base64Bytes=text=>Uint8Array.from(atob(text),ch=>ch.charCodeAt(0));
-  const readKey=s=>{
-    const normalized=s.replace(/-/g,'+').replace(/_/g,'/');
-    return base64Bytes(normalized+'='.repeat((4-normalized.length%4)%4));
-  };
-  async function render() {
-    const params=new URLSearchParams(location.hash.slice(1)),key=params.get('ansicht')||sessionStorage.getItem(storeId);
-    if(!key){hint.textContent='Öffnen Sie die Vorschau über den vollständigen Link, den Sie erhalten haben.';return;}
-    const cryptoKey=await crypto.subtle.importKey('raw',readKey(key),'AES-GCM',false,['decrypt']);
-    const file=await fetch(root+'ansicht.bin');
-    if(!file.ok)throw Error('Das Vorschaupaket konnte nicht geladen werden.');
-    const data=new Uint8Array(await file.arrayBuffer());
-    const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},cryptoKey,data.slice(12));
-    const bundle=JSON.parse(await new Response(new Blob([plaintext]).stream().pipeThrough(new DecompressionStream('gzip'))).text()),images={};
-    const currentPage=bundle.pages[route];
-    if(!currentPage)throw Error('Diese Seite fehlt in der Vorschau.');
-    for(const [name,value] of Object.entries(bundle.images)){
-      if(!currentPage.includes(name))continue;
-      const type=name.endsWith('.png')?'image/png':name.endsWith('.jpg')?'image/jpeg':'image/webp';
-      images[name]=URL.createObjectURL(new Blob([base64Bytes(value)],{type}));
+(async function openPreview() {
+  const html=document.documentElement,hint=document.getElementById('hinweis');
+  const root=html.dataset.base,route=html.dataset.route,build=html.dataset.build,storeId='pusteblume-designvorschau-1';
+  const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const params=new URLSearchParams(location.hash.slice(1));
+  let key=params.get('ansicht'); if(!key){try{key=sessionStorage.getItem(storeId);}catch{}}
+  if(!key){hint.textContent='Öffnen Sie die Vorschau über den vollständigen Link, den Sie erhalten haben.';return;}
+  try {
+    const normal=key.replace(/-/g,'+').replace(/_/g,'/');
+    const cryptoKey=await crypto.subtle.importKey('raw',bytes(normal+'='.repeat((4-normal.length%4)%4)),'AES-GCM',false,['decrypt']);
+    async function readEncrypted(name) {
+      const response=await fetch(root+name+'?v='+encodeURIComponent(build),{cache:'no-cache'});
+      if(!response.ok)throw Error('Datei fehlt');
+      const b=new Uint8Array(await response.arrayBuffer());
+      return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},cryptoKey,b.slice(12));
     }
-    const head=currentPage.replace(/(?:\.{1,2}\/)media\/([\w.-]+)/g,(all,name)=>images[name]||all)
+    const zipped=await readEncrypted('ansicht.bin');
+    const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const bundle=JSON.parse(await new Response(stream).text()),page=bundle.pages[route];
+    if(!page)throw Error('Seite fehlt');
+    const images={};
+    for(const [name,value] of Object.entries(bundle.images)) {
+      if(!page.includes(name))continue;
+      const mime=name.endsWith('.png')?'image/png':/\.jpe?g$/.test(name)?'image/jpeg':'image/webp';
+      images[name]=URL.createObjectURL(new Blob([bytes(value)],{type:mime}));
+    }
+    window.__pusteblumeFotos=images;
+    if(route==='pension' && /^pensionsfilm-[0-9a-f]{16}\.bin$/.test(bundle.filmFile)) {
+      let film;
+      window.__pusteblumeFilm=()=>film ||= readEncrypted(bundle.filmFile).then(data=>URL.createObjectURL(new Blob([data],{type:'video/mp4'})));
+    }
+    const source=page.replace(/(?:\.{1,2}\/)media\/([\w.-]+)/g,(all,name)=>images[name]||all)
       .replace(/<link rel="stylesheet" href="[^"]*design\.css">/,()=>'<style>'+bundle.css+'</style>')
       .replace(/<script type="module" src="[^"]*bedienung\.js"><\/script>/,()=>'<script type="module">'+bundle.js+'<\/script>');
-    window.__pusteblumeFotos=images;
-    sessionStorage.setItem(storeId,key);
+    try{sessionStorage.setItem(storeId,key);}catch{}
     const target=params.has('ansicht')?(params.get('ziel')||''):decodeURIComponent(location.hash.slice(1));
-    document.open();document.write(head);document.close();
-    function showShareLink(section) {
-      const fragment=new URLSearchParams({ansicht:key});
-      if(section)fragment.set('ziel',section);
+    document.open();document.write(source);document.close();
+    function share(id){
+      const fragment=new URLSearchParams({ansicht:key});if(id)fragment.set('ziel',id);
       history.replaceState(null,'',location.pathname+location.search+'#'+fragment.toString());
     }
-    showShareLink(target);
-    if(target)window.addEventListener('load',()=>document.getElementById(target)?.scrollIntoView(),{once:true});
-    window.addEventListener('hashchange',()=>{
-      const fragment=location.hash.slice(1);
-      if(!fragment.startsWith('ansicht='))showShareLink(decodeURIComponent(fragment));
-    });
-  }
-  render().catch(()=>{hint.textContent='Die Vorschau lässt sich mit diesem Link gerade nicht öffnen. Bitte rufen Sie den vollständigen Freigabelink erneut auf.';box.setAttribute('aria-busy','false');});
+    share(target);
+    if(target) {
+      const scroll=()=>document.getElementById(target)?.scrollIntoView();
+      if(document.readyState==='complete')requestAnimationFrame(scroll);else window.addEventListener('load',scroll,{once:true});
+    }
+    window.addEventListener('hashchange',()=>{const hash=location.hash.slice(1);if(!hash.startsWith('ansicht='))share(decodeURIComponent(hash));});
+  }catch{hint.textContent='Die Vorschau lässt sich mit diesem Link gerade nicht öffnen. Bitte rufen Sie den vollständigen Freigabelink erneut auf.';document.querySelector('main')?.setAttribute('aria-busy','false');}
 })();
