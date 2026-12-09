@@ -21,11 +21,6 @@
       window.__pusteblumeFilm=()=>film ||= readEncrypted(filmFile)
         .then(data=>filmUrl=URL.createObjectURL(new Blob([data],{type:'video/mp4'})))
         .catch(()=>{film=null;return null;});
-      let reduced;
-      try{reduced=localStorage.getItem('pusteblume-bewegung')==='reduziert';}catch{}
-      if(!reduced&&!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        window.__pusteblumeFilm();
-      }
     }
     const zipped=await readEncrypted('ansicht.bin');
     const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
