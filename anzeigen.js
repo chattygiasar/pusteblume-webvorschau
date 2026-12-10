@@ -8,8 +8,23 @@
   try {
     const normal=key.replace(/-/g,'+').replace(/_/g,'/');
     const cryptoKey=crypto.subtle.importKey('raw',bytes(normal+'='.repeat((4-normal.length%4)%4)),'AES-GCM',false,['decrypt']);
+    let token;
+    function assetToken(){
+      if(!token)token=(async()=>{
+        const raw=bytes(normal+'='.repeat((4-normal.length%4)%4));
+        const signing=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+        const signature=await crypto.subtle.sign('HMAC',signing,new TextEncoder().encode('pusteblume-preview-files-v1:read'));
+        return btoa(String.fromCharCode(...new Uint8Array(signature))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+      })();
+      return token;
+    }
+    const assetHost='https://pusteblume-brett-vorschau.kleeffekt.chatgpt.site/freigabe/';
     async function readEncrypted(name) {
-      const [response,decryptionKey]=await Promise.all([fetch(root+name+'?v='+encodeURIComponent(build)),cryptoKey]);
+      const protectedFile=html.dataset.speicher==='vorschau' && (
+        [html.dataset.portal,html.dataset.contact,html.dataset.pension].includes(name)||/^foto-[a-f0-9]{16}\.bin$/.test(name));
+      const response=protectedFile?await fetch(assetHost+name,{headers:{Authorization:'Bearer '+await assetToken()},credentials:'omit',referrerPolicy:'no-referrer'}):
+        await fetch(root+name+'?v='+encodeURIComponent(build));
+      const decryptionKey=await cryptoKey;
       if(!response.ok)throw Error('Datei fehlt');
       const b=new Uint8Array(await response.arrayBuffer());
       return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},decryptionKey,b.slice(12));
@@ -32,7 +47,30 @@
       readBundle('ansicht.bin'),
       /^(?:mitarbeiter|datenschutz)$/.test(route) && /^portal-[0-9a-f]{12}\.bin$/.test(extra) ? readBundle(extra) : null
     ]);
-    const page=portal?.pages[route] || bundle.pages[route];
+    const pensionFile=html.dataset.pension;
+    const pension=route==='pension' && /^pension-[0-9a-f]{16}\.bin$/.test(pensionFile) ? await readBundle(pensionFile) : null;
+    let page=pension?.page || portal?.pages[route] || bundle.pages[route];
+    const contactFile=html.dataset.contact;
+    if(['','meyenburg','tagespflege'].includes(route) && /^anfrage-[0-9a-f]{12}\.bin$/.test(contactFile)){
+      const contact=await readBundle(contactFile);
+      const start=bundle.js.indexOf('function startForm()'),end=bundle.js.indexOf('function startStayPhotos()',start);
+      if(start<0||end<0)throw Error('Formular fehlt');
+      bundle.js=bundle.js.slice(0,start)+contact.script+'\n'+bundle.js.slice(end);
+      page=page.replace('id="kontaktformular"', 'id="kontaktformular" data-board-endpoint="'+contact.endpoint+'"');
+    }
+    if(pension){
+      const start=bundle.js.indexOf('function startStayPhotos()'),end=bundle.js.indexOf('\nstartPensionPost();',start);
+      if(start<0 || end<0)throw Error('Galerie fehlt');
+      bundle.js=bundle.js.slice(0,start)+pension.js+bundle.js.slice(end+'\nstartPensionPost();'.length);
+      bundle.css+='\n'+pension.css;
+      const cache=new Map();
+      window.__pusteblumeGaleriebild=(_,name)=>{
+        const file=pension.photos[name];
+        if(!/^foto-[0-9a-f]{16}\.bin$/.test(file))throw Error('Unbekanntes Foto');
+        if(!cache.has(file))cache.set(file,readEncrypted(file).then(data=>URL.createObjectURL(new Blob([data],{type:'image/jpeg'}))).catch(error=>{cache.delete(file);throw error;}));
+        return cache.get(file);
+      };
+    }
     if (portal && route==='mitarbeiter') {
       const start=bundle.js.indexOf('function startTeam()');
       const end=bundle.js.indexOf('function startPlanning()',start);
