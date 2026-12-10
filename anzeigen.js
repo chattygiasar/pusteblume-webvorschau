@@ -22,9 +22,24 @@
         .then(data=>filmUrl=URL.createObjectURL(new Blob([data],{type:'video/mp4'})))
         .catch(()=>{film=null;return null;});
     }
-    const zipped=await readEncrypted('ansicht.bin');
-    const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
-    const bundle=JSON.parse(await new Response(stream).text()),page=bundle.pages[route];
+    async function readBundle(file) {
+      const zipped=await readEncrypted(file);
+      const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return JSON.parse(await new Response(stream).text());
+    }
+    const extra=html.dataset.portal;
+    const [bundle,portal]=await Promise.all([
+      readBundle('ansicht.bin'),
+      /^(?:mitarbeiter|datenschutz)$/.test(route) && /^portal-[0-9a-f]{12}\.bin$/.test(extra) ? readBundle(extra) : null
+    ]);
+    const page=portal?.pages[route] || bundle.pages[route];
+    if (portal && route==='mitarbeiter') {
+      const start=bundle.js.indexOf('function startTeam()');
+      const end=bundle.js.indexOf('function startPlanning()',start);
+      if(start<0 || end<0)throw Error('Portalmodul fehlt');
+      bundle.js=bundle.js.slice(0,start)+portal.team+bundle.js.slice(end);
+      bundle.css+='\n'+portal.css;
+    }
     if(!page)throw Error('Seite fehlt');
     const images={};
     for(const [name,value] of Object.entries(bundle.images)) {
