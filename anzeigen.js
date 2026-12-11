@@ -42,7 +42,7 @@
       const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
       return JSON.parse(await new Response(stream).text());
     }
-    const bundle=await readBundle('ansicht-00fe26d1f92c.bin');
+    const bundle=await readBundle('ansicht-129dd8b5551d.bin');
     const pensionFile=html.dataset.pension;
     const pension=route==='pension' && /^pension-[0-9a-f]{16}\.bin$/.test(pensionFile) ? await readBundle(pensionFile) : null;
     let page=pension?.page || bundle.pages[route];
