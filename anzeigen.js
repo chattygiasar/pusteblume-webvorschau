@@ -23,7 +23,7 @@
       const protectedFile=html.dataset.speicher==='vorschau' && (
         [html.dataset.portal,html.dataset.contact,html.dataset.pension].includes(name)||/^foto-[a-f0-9]{16}\.bin$/.test(name));
       const response=protectedFile?await fetch(assetHost+name,{headers:{Authorization:'Bearer '+await assetToken()},credentials:'omit',referrerPolicy:'no-referrer'}):
-        await fetch(root+name+'?v='+encodeURIComponent(build));
+        await fetch(root+name+'?v='+encodeURIComponent(name==='ansicht.bin'?build+'-marke-20261211':build));
       const decryptionKey=await cryptoKey;
       if(!response.ok)throw Error('Datei fehlt');
       const b=new Uint8Array(await response.arrayBuffer());
