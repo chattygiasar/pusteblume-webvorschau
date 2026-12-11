@@ -42,14 +42,10 @@
       const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
       return JSON.parse(await new Response(stream).text());
     }
-    const extra=html.dataset.portal;
-    const [bundle,portal]=await Promise.all([
-      readBundle('ansicht.bin'),
-      /^(?:mitarbeiter|datenschutz)$/.test(route) && /^portal-[0-9a-f]{12}\.bin$/.test(extra) ? readBundle(extra) : null
-    ]);
+    const bundle=await readBundle('ansicht-00fe26d1f92c.bin');
     const pensionFile=html.dataset.pension;
     const pension=route==='pension' && /^pension-[0-9a-f]{16}\.bin$/.test(pensionFile) ? await readBundle(pensionFile) : null;
-    let page=pension?.page || portal?.pages[route] || bundle.pages[route];
+    let page=pension?.page || bundle.pages[route];
     const contactFile=html.dataset.contact;
     if(['','meyenburg','tagespflege'].includes(route) && /^anfrage-[0-9a-f]{12}\.bin$/.test(contactFile)){
       const contact=await readBundle(contactFile);
@@ -70,13 +66,6 @@
         if(!cache.has(file))cache.set(file,readEncrypted(file).then(data=>URL.createObjectURL(new Blob([data],{type:'image/jpeg'}))).catch(error=>{cache.delete(file);throw error;}));
         return cache.get(file);
       };
-    }
-    if (portal && route==='mitarbeiter') {
-      const start=bundle.js.indexOf('function startTeam()');
-      const end=bundle.js.indexOf('function startPlanning()',start);
-      if(start<0 || end<0)throw Error('Portalmodul fehlt');
-      bundle.js=bundle.js.slice(0,start)+portal.team+bundle.js.slice(end);
-      bundle.css+='\n'+portal.css;
     }
     if(!page)throw Error('Seite fehlt');
     const images={};
@@ -105,3 +94,4 @@
     window.addEventListener('hashchange',()=>{const hash=location.hash.slice(1);if(!hash.startsWith('ansicht='))share(decodeURIComponent(hash));});
   }catch{hint.textContent='Die Vorschau lässt sich mit diesem Link gerade nicht öffnen. Bitte rufen Sie den vollständigen Freigabelink erneut auf.';document.querySelector('main')?.setAttribute('aria-busy','false');}
 })();
+
