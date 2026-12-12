@@ -42,7 +42,8 @@
       const stream=new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'));
       return JSON.parse(await new Response(stream).text());
     }
-    const bundle=await readBundle('ansicht-129dd8b5551d.bin');
+    const [bundle,patch]=await Promise.all([readBundle('ansicht-129dd8b5551d.bin'),readBundle('stand-d53d6764800a.bin')]);
+    Object.assign(bundle.pages,patch.pages);Object.assign(bundle.images,patch.images);bundle.css=patch.css;bundle.js=patch.js;
     const pensionFile=html.dataset.pension;
     const pension=route==='pension' && /^pension-[0-9a-f]{16}\.bin$/.test(pensionFile) ? await readBundle(pensionFile) : null;
     let page=pension?.page || bundle.pages[route];
@@ -75,6 +76,7 @@
       images[name]=URL.createObjectURL(new Blob([bytes(value)],{type:mime}));
     }
     window.__pusteblumeFotos=images;
+    if(route==='') images['wittstock-panorama.webp']=images['wittstock.webp'];
     const source=page.replace(/(?:\.{1,2}\/)media\/([\w.-]+)/g,(all,name)=>images[name]||all)
       .replace(/(<video\b[^>]*\bid="stay-film") data-stay-src="[^"]+"/,(_,tag)=>filmUrl?tag+' data-stay-src="'+filmUrl+'"':tag)
       .replace(/<link rel="stylesheet" href="[^"]*design\.css">/,()=>'<style>'+bundle.css+'</style>')
@@ -82,6 +84,11 @@
     try{sessionStorage.setItem(storeId,key);}catch{}
     const target=params.has('ansicht')?(params.get('ziel')||''):decodeURIComponent(location.hash.slice(1));
     document.open();document.write(source);document.close();
+    if(route===''){
+      const desktop=matchMedia('(min-width: 900px)');
+      async function upgrade(){if(!desktop.matches)return;try{const data=await readEncrypted('bild-e63eccf85817.bin');const source=document.querySelector('.hero-witt picture source');if(source)source.srcset=URL.createObjectURL(new Blob([data],{type:'image/webp'}));desktop.removeEventListener('change',upgrade)}catch{}}
+      desktop.addEventListener('change',upgrade);upgrade();
+    }
     function share(id){
       const fragment=new URLSearchParams({ansicht:key});if(id)fragment.set('ziel',id);
       history.replaceState(null,'',location.pathname+location.search+'#'+fragment.toString());
